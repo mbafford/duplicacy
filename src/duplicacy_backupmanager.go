@@ -30,7 +30,7 @@ type BackupManager struct {
 	storage    Storage // the storage for storing backups
 
 	SnapshotManager *SnapshotManager // the snapshot manager
-	snapshotCache   *FileStorage     // for copies of chunks needed by snapshots
+	SnapshotCache   *FileStorage     // for copies of chunks needed by snapshots
 
 	config *Config // contains a number of options
 
@@ -112,7 +112,7 @@ func (manager *BackupManager) SetupSnapshotCache(storageName string) bool {
 	}
 
 	storage.SetDefaultNestingLevels([]int{1}, 1)
-	manager.snapshotCache = storage
+	manager.SnapshotCache = storage
 	manager.SnapshotManager.snapshotCache = storage
 	return true
 }
@@ -1101,7 +1101,7 @@ func (manager *BackupManager) UploadSnapshot(chunkMaker *ChunkMaker, uploader *C
 	numberOfNewSnapshotChunks int, totalUploadedSnapshotChunkSize int64,
 	totalUploadedSnapshotChunkBytes int64) {
 
-	uploader.snapshotCache = manager.snapshotCache
+	uploader.snapshotCache = manager.SnapshotCache
 
 	completionFunc := func(chunk *Chunk, chunkIndex int, skipped bool, chunkSize int, uploadSize int) {
 		if skipped {
