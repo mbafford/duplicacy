@@ -925,8 +925,12 @@ func reuploadSnapshotFiles(context *cli.Context) {
 	duplicacy.LOG_INFO("REUPLOAD_SNAPSHOTS", "Found %d revision files in local cache for snapshot %s", len(cacheFiles), preference.SnapshotID)
 
 	for _, cachedFile := range cacheFiles {
-		cachedRevision, _ := strconv.ParseInt(cachedFile, 10, 8)
-		exists := slices.Contains(storageSnapshots, int(cachedRevision))
+		cachedRevision, err := strconv.Atoi(cachedFile)
+		if err != nil {
+			duplicacy.LOG_WARN("REUPLOAD_SNAPSHOTS", "Skipping %s%s: not a revision number", cachePath, cachedFile)
+			continue
+		}
+		exists := slices.Contains(storageSnapshots, cachedRevision)
 
 		if exists {
 			duplicacy.LOG_INFO("REUPLOAD_SNAPSHOTS", "Skipping re-upload of snapshot %s revision %d which already exists in remote storage", preference.SnapshotID, cachedRevision)
@@ -948,8 +952,10 @@ func reuploadSnapshotFiles(context *cli.Context) {
 		// snapshot, _ := duplicacy.CreateSnapshotFromDescription(snapshotJSON);
 		// duplicacy.LOG_INFO("REUPLOAD_SNAPSHOT", "Uploading snapshot revision %d", snapshot.Revision)
 
-		duplicacy.LOG_INFO("REUPLOAD_SNAPSHOTS", "Uploading the encrypted version to %s", snapshotPath)
-		uploaded := backupManager.SnapshotManager.UploadFile(snapshotPath, snapshotPath, snapshotJSON)
+		duplicacy.LOG_INFO("REUPLOAD_SNAPSHOTS", "Uploading the encrypted version of %s to %s", snapshotPath, cachePath+cachedFile)
+		// The path in the storage, which is also the encryption key derivation path: snapshots/<id>/<revision>
+		storagePath := cachePath + cachedFile
+		uploaded := backupManager.SnapshotManager.UploadFile(storagePath, storagePath, snapshotJSON)
 		duplicacy.LOG_INFO("REUPLOAD_SNAPSHOTS", "Uploaded? %t", uploaded);
 	}
 
