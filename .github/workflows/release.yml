@@ -45,7 +45,12 @@ jobs:
             name=$arch; [ "$arch" = amd64 ] && name=x64
             out="dist/duplicacy_${{ matrix.os }}_${name}_${version}"
             GOARCH=$arch go build -trimpath -ldflags "-s -w -X main.GitCommit=${version}" -o "$out" ./duplicacy
-            [ "$arch" = "${{ matrix.run }}" ] && "$out" -h | grep -A1 VERSION && "$out" help | grep -q rewrite
+            if [ "$arch" = "${{ matrix.run }}" ]; then # the architecture this runner can execute
+              "$out" -h | grep -A1 VERSION
+              for cmd in reupload-snapshot-file rewrite rename; do
+                "$out" help | grep -qw "$cmd" || { echo "missing command: $cmd"; exit 1; }
+              done
+            fi
           done
           ls -l dist
       - uses: actions/upload-artifact@v4
