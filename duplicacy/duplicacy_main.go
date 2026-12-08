@@ -1369,6 +1369,79 @@ func copySnapshots(context *cli.Context) {
 	runScript(context, source.Name, "post")
 }
 
+// rewriteSnapshots drops paths from existing revisions (fork addition, see FORK.md).
+func rewriteSnapshots(context *cli.Context) {
+	setGlobalOptions(context)
+	defer duplicacy.CatchLogException()
+
+	if len(context.Args()) != 0 {
+		fmt.Fprintf(context.App.Writer, "The %s command requires no arguments.\n\n", context.Command.Name)
+		cli.ShowCommandHelp(context, context.Command.Name)
+		os.Exit(ArgumentExitCode)
+	}
+
+	prefixes := context.StringSlice("exclude")
+	revisions := getRevisions(context)
+	apply := context.Bool("apply")
+	backupDir := context.String("backup-dir")
+	if len(prefixes) == 0 || len(revisions) == 0 || (apply && backupDir == "") {
+		fmt.Fprintf(context.App.Writer, "The %s command requires -exclude and -r, and -backup-dir with -apply.\n\n",
+			context.Command.Name)
+		cli.ShowCommandHelp(context, context.Command.Name)
+		os.Exit(ArgumentExitCode)
+	}
+	for _, prefix := range prefixes {
+		if prefix == "" || prefix == "/" {
+			duplicacy.LOG_ERROR("REWRITE_PREFIX", "Refusing to drop everything (exclude %q)", prefix)
+			return
+		}
+	}
+
+	repository, preference := getRepositoryPreference(context, "")
+	duplicacy.LOG_INFO("STORAGE_SET", "Storage set to %s", preference.StorageURL)
+
+	threads := context.Int("threads")
+	if threads < 1 {
+		threads = 1
+	}
+
+	resetPassword := context.Bool("reset-passwords")
+	storage := duplicacy.CreateStorage(*preference, resetPassword, threads)
+	if storage == nil {
+		return
+	}
+
+	password := ""
+	if preference.Encrypted {
+		password = duplicacy.GetPassword(*preference, "password", "Enter storage password:", false, resetPassword)
+	}
+
+	backupManager := duplicacy.CreateBackupManager(preference.SnapshotID, storage, repository, password, "", "", preference.ExcludeByAttribute)
+	duplicacy.SavePassword(*preference, "password", password)
+
+	id := preference.SnapshotID
+	if context.String("id") != "" {
+		id = context.String("id")
+	}
+
+	backupManager.SetupSnapshotCache(preference.Name)
+	failed := 0
+	for _, revision := range revisions {
+		if !backupManager.RewriteSnapshot(id, revision, prefixes, backupDir, threads, apply) {
+			failed++
+			break
+		}
+	}
+	if failed > 0 {
+		duplicacy.LOG_ERROR("REWRITE_FAILED", "Stopped at the first failure; later revisions were not touched")
+		return
+	}
+	if apply {
+		duplicacy.LOG_INFO("REWRITE_NEXT", "Done. Run prune -exhaustive to collect the chunks only the dropped files used. "+
+			"Other clients with these revisions in their snapshot cache should delete the cached copies.")
+	}
+}
+
 func infoStorage(context *cli.Context) {
 	setGlobalOptions(context)
 	defer duplicacy.CatchLogException()
@@ -1731,6 +1804,53 @@ func main() {
 			Usage:     "List snapshots",
 			ArgsUsage: " ",
 			Action:    listSnapshots,
+		},
+		{
+			Name: "rewrite",
+			Flags: []cli.Flag{
+				cli.StringFlag{
+					Name:     "id",
+					Usage:    "rewrite snapshots with the specified id rather than the default one",
+					Argument: "<snapshot id>",
+				},
+				cli.StringSliceFlag{
+					Name:     "r",
+					Usage:    "the revision(s) to rewrite (a number or a range like 1-100; repeatable)",
+					Argument: "<revision>",
+				},
+				cli.StringSliceFlag{
+					Name:     "exclude",
+					Usage:    "drop every entry whose path starts with this prefix (repeatable)",
+					Argument: "<path prefix>",
+				},
+				cli.StringFlag{
+					Name:     "backup-dir",
+					Usage:    "save each original encrypted snapshot file here first (required with -apply)",
+					Argument: "<directory>",
+				},
+				cli.BoolFlag{
+					Name:  "apply",
+					Usage: "write the rewritten revisions (default: dry run)",
+				},
+				cli.IntFlag{
+					Name:     "threads",
+					Value:    1,
+					Usage:    "number of uploading threads",
+					Argument: "<n>",
+				},
+				cli.BoolFlag{
+					Name:  "reset-passwords",
+					Usage: "take passwords from input rather than keychain/keyring",
+				},
+				cli.StringFlag{
+					Name:     "storage",
+					Usage:    "rewrite snapshots on the specified storage",
+					Argument: "<storage name>",
+				},
+			},
+			Usage:     "Rewrite existing revisions without the given paths (fork addition)",
+			ArgsUsage: " ",
+			Action:    rewriteSnapshots,
 		},
 		{
 			Name: "check",
