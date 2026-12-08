@@ -67,9 +67,53 @@ History: written 2026-12-07 as a standalone tool to remove Google Takeout archiv
 `fridgenas-files2-archive`; ported into the CLI here. The originals from that run are in
 `~/duplicacy-snapshot-originals-2026-12-07/` on fridgenas.
 
-### `rename`: rename a snapshot ID
+### `rename`: rename a snapshot ID or renumber its revisions
 
-Planned. Being written on marvin.
+    duplicacy rename [-storage NAME] [-id OLD] [-to NEW] [-offset N] [-r REV|-r A-B ...] \
+        [-backup-dir DIR -apply]
+
+Moves revisions of `OLD` (default: the repository's ID) to `NEW`, adding `N` to each revision number. Without `-r`,
+every revision moves. With `-to` left out, it renumbers within the same ID. Uses:
+
+- Rename an ID: `rename -id margin-users-mbafford -to marvin-users-mbafford`.
+- Merge two IDs into one history: first move the current revisions out of the way
+  (`rename -id marvin-mbafford -offset 10201`), then bring the old ones in (`rename -id marvin-users-mbafford
+  -to marvin-mbafford`). That keeps revision order the same as date order, which matters: a backup builds on the
+  highest revision.
+
+A snapshot file is encrypted with a key derived from its own path (`snapshots/<id>/<revision>`), and its JSON
+records the ID and revision, so a plain copy in the storage doesn't work. `rename` decrypts each file under the old
+path, changes only `id` and `revision`, and re-encrypts it under the new path. No chunk is touched, so it is
+fast regardless of the snapshot's size.
+
+- Dry run unless `-apply`. The dry run reads, decrypts and parses every file it would move, and prints the plan.
+- The whole plan is checked before anything is written: every revision must exist, and no target may be occupied.
+  Within one ID, moves are ordered so a revision can take a number another one is vacating (highest first for a
+  positive offset).
+- With `-apply`, `-backup-dir` is required: the original encrypted file is saved to `DIR/<old id>/<revision>`
+  first (an existing backup must be identical). To undo, upload it back to `snapshots/<old id>/<revision>`.
+- Per revision: write the new file (after checking the path is still free), download it fresh from the storage,
+  decrypt it under the new path, and require the same bytes as written, the new ID and revision, the original's
+  start time and file/chunk/length sequences, and every metadata chunk present. Only then is the original
+  deleted.
+- Stops at the first failing revision. Revisions already moved stay moved and verified.
+- Run it while nothing backs up to either ID or prunes the storage.
+
+**Caches.** Duplicacy trusts a cached snapshot file (`.duplicacy/cache/<storage>/snapshots/<id>/<rev>`) without
+comparing it with the storage. After a renumber or merge, a stale cached file can sit at a path that now holds a
+different revision: `list` then shows the wrong backup, and an exhaustive prune could delete chunks only the real
+revision uses. `rename` removes the cached copies at both the old and the new path in the repository it runs from.
+**Every other machine must delete its cached `snapshots/<old id>/` and `snapshots/<new id>/` before its next
+`list`, `check` or `prune`.**
+
+**After renaming the ID a repository backs up as,** change `id` in that repository's `.duplicacy/preferences`, or
+its next backup starts a new history under the old ID.
+
+History: written 2026-12-07/08 on marvin as a standalone tool to rename `margin-users-mbafford` to
+`marvin-users-mbafford`, then to merge that into `marvin-mbafford` (current revisions renumbered +10201). The
+originals from those runs are in `~/.duplicacy-util/` on marvin (`renamed-margin-users-mbafford-originals/`,
+`renumbered-marvin-mbafford-originals/`, `merged-marvin-users-mbafford-originals/`). The standalone tool bypassed
+the snapshot cache, which is how the stale-cache problem above showed up.
 
 ## Contributing to the fork
 
