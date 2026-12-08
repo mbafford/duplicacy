@@ -56,6 +56,8 @@ used become unreferenced, and the next `prune -exhaustive` collects them.
   its metadata chunks must exist, and the reloaded snapshot must match entry for entry.
 - Stops at the first failing revision.
 - Run it while nothing else is pruning this storage.
+- Needs a storage that overwrites on upload, like S3 (Wasabi). The sftp backend, and probably the local one, keeps
+  an existing file and reports success; `rewrite` then stops with "the snapshot file in the storage is unchanged".
 
 **Caches.** Duplicacy trusts a snapshot file in its local snapshot cache
 (`.duplicacy/cache/<storage>/snapshots/<id>/<rev>`) without comparing it to the storage. `rewrite` removes the

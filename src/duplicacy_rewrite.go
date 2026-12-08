@@ -78,8 +78,10 @@ func (manager *BackupManager) RewriteSnapshot(snapshotID string, revision int, p
 	config, storage, snapshotManager := manager.config, manager.storage, manager.SnapshotManager
 
 	// 1. Save the original encrypted snapshot file.
+	// Chunks from the pool still hold their previous contents, and DownloadFile appends: reset first.
 	raw := config.GetChunk()
 	defer config.PutChunk(raw)
+	raw.Reset(false)
 	if err := storage.DownloadFile(0, path, raw); err != nil {
 		LOG_ERROR("REWRITE_DOWNLOAD", "%s: failed to download: %v", path, err)
 		return false
@@ -221,6 +223,7 @@ func (manager *BackupManager) RewriteSnapshot(snapshotID string, revision int, p
 	snapshotManager.snapshotCache.DeleteFile(0, path)
 	fresh := config.GetChunk()
 	defer config.PutChunk(fresh)
+	fresh.Reset(false)
 	if err := storage.DownloadFile(0, path, fresh); err != nil {
 		LOG_ERROR("REWRITE_VERIFY", "%s: failed to download: %v", path, err)
 		return false
