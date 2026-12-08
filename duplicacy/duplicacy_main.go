@@ -17,8 +17,10 @@ import (
 	"regexp"
 	"runtime"
 	"slices"
+	"sort"
 	"strconv"
 	"strings"
+	"time"
 
 	_ "net/http/pprof"
 
@@ -1398,6 +1400,172 @@ func copySnapshots(context *cli.Context) {
 	runScript(context, source.Name, "post")
 }
 
+// restoreTest restores random files from random revisions and checks them (fork addition, see FORK.md).
+func restoreTest(context *cli.Context) {
+	setGlobalOptions(context)
+	defer duplicacy.CatchLogException()
+
+	if len(context.Args()) != 0 {
+		fmt.Fprintf(context.App.Writer, "The %s command requires no arguments.\n\n", context.Command.Name)
+		cli.ShowCommandHelp(context, context.Command.Name)
+		os.Exit(ArgumentExitCode)
+	}
+
+	ids := context.StringSlice("id")
+	revisions := getRevisions(context)
+	liveOverride := context.String("live")
+	if context.Bool("all") && len(ids) > 0 {
+		fmt.Fprintf(context.App.Writer, "Use either -all or -id.\n\n")
+		os.Exit(ArgumentExitCode)
+	}
+	if (len(revisions) > 0 || liveOverride != "") && (context.Bool("all") || len(ids) > 1) {
+		fmt.Fprintf(context.App.Writer, "-r and -live need a single snapshot id.\n\n")
+		os.Exit(ArgumentExitCode)
+	}
+	maxTotal, err := parseRestoreTestSize(context.String("max-total"))
+	if err != nil {
+		fmt.Fprintf(context.App.Writer, "%v\n\n", err)
+		os.Exit(ArgumentExitCode)
+	}
+
+	repository, preference := getRepositoryPreference(context, "")
+	duplicacy.LOG_INFO("STORAGE_SET", "Storage set to %s", preference.StorageURL)
+
+	threads := context.Int("threads")
+	if threads < 1 {
+		threads = 1
+	}
+	resetPassword := context.Bool("reset-passwords")
+	storage := duplicacy.CreateStorage(*preference, resetPassword, threads)
+	if storage == nil {
+		return
+	}
+	password := ""
+	if preference.Encrypted {
+		password = duplicacy.GetPassword(*preference, "password", "Enter storage password:", false, resetPassword)
+	}
+	backupManager := duplicacy.CreateBackupManager(preference.SnapshotID, storage, repository, password, "", "", false)
+	duplicacy.SavePassword(*preference, "password", password)
+	loadRSAPrivateKey(context.String("key"), context.String("key-passphrase"), preference, backupManager, false)
+
+	// The folders this machine backs each ID up from, for the byte-for-byte comparisons.
+	liveRoots := make(map[string]string)
+	for _, p := range duplicacy.Preferences {
+		root := p.RepositoryPath
+		if root == "" {
+			root = repository
+		}
+		liveRoots[p.SnapshotID] = root
+	}
+
+	workRoot := context.String("work")
+	if workRoot == "" {
+		workRoot = os.TempDir()
+	}
+	runDir, err := os.MkdirTemp(workRoot, "duplicacy-restore-test-"+time.Now().Format("20060102-150405")+"-")
+	if err != nil {
+		duplicacy.LOG_ERROR("RESTORE_TEST_DIR", "Failed to create a folder under %s: %v", workRoot, err)
+		return
+	}
+	reportPath := filepath.Join(runDir, "report.txt")
+	reportFile, err := os.Create(reportPath)
+	if err != nil {
+		duplicacy.LOG_ERROR("RESTORE_TEST_DIR", "Failed to create %s: %v", reportPath, err)
+		return
+	}
+	defer reportFile.Close()
+	report := func(format string, args ...interface{}) {
+		line := fmt.Sprintf(format, args...)
+		duplicacy.LOG_INFO("RESTORE_TEST", "%s", line)
+		fmt.Fprintln(reportFile, line)
+	}
+
+	// A fresh snapshot cache, inside the run folder, so every chunk is downloaded.
+	cacheRoot := filepath.Join(runDir, "preferences")
+	duplicacy.SetDuplicacyPreferencePath(cacheRoot)
+	backupManager.SetupSnapshotCache(preference.Name)
+	if !context.Bool("keep") {
+		defer os.RemoveAll(cacheRoot)
+	}
+
+	seed := context.String("seed")
+	if seed == "" {
+		seed = fmt.Sprintf("%d", time.Now().UnixNano()%1000000000)
+	}
+	if context.Bool("all") {
+		ids, err = backupManager.SnapshotManager.ListSnapshotIDs()
+		if err != nil {
+			duplicacy.LOG_ERROR("RESTORE_TEST_LIST", "Failed to list the snapshot ids: %v", err)
+			return
+		}
+		sort.Strings(ids)
+	} else if len(ids) == 0 {
+		ids = []string{preference.SnapshotID}
+	}
+
+	options := duplicacy.RestoreTestOptions{
+		Count:    context.Int("count"),
+		MaxTotal: maxTotal,
+		Seed:     seed,
+		WorkDir:  runDir,
+		Threads:  threads,
+		Keep:     context.Bool("keep"),
+		Verbose:  context.Bool("verbose"),
+		Report:   reportFile,
+	}
+	perID := context.Int("revisions")
+	report("restore test: duplicacy %s, storage %s, seed %s", context.App.Version, preference.Name, seed)
+	report("%d ids, %d revisions each (latest + random), %d files per revision, restored under %s", len(ids), perID,
+		options.Count, runDir)
+
+	var files, good, compared int
+	var failed []string
+	for _, id := range ids {
+		picked := revisions
+		if len(picked) == 0 {
+			all, err := backupManager.SnapshotManager.ListSnapshotRevisions(id)
+			if err != nil || len(all) == 0 {
+				report("%s: no revisions (%v)", id, err)
+				continue
+			}
+			picked = duplicacy.RestoreTestPickRevisions(id, all, perID, seed)
+			report("%s: %d revisions; testing %v", id, len(all), picked)
+		} else {
+			report("%s: testing %v", id, picked)
+		}
+		live := liveRoots[id]
+		if liveOverride != "" {
+			live = liveOverride
+		}
+		for _, revision := range picked {
+			result, ok := backupManager.RestoreTestRevision(id, revision, live, options)
+			files += result.Files
+			good += result.Good
+			compared += result.Compared
+			if !ok {
+				failed = append(failed, fmt.Sprintf("%s@%d", id, revision))
+			}
+		}
+	}
+	report("%s: %d/%d files restored correctly, %d also identical to the live file%s",
+		map[bool]string{true: "OK", false: "FAILED"}[len(failed) == 0], good, files, compared,
+		map[bool]string{true: "", false: "; failed: " + strings.Join(failed, ", ")}[len(failed) == 0])
+	report("report: %s", reportPath)
+	if len(failed) != 0 {
+		duplicacy.LOG_ERROR("RESTORE_TEST_FAILED", "%d revisions failed the restore test", len(failed))
+	}
+}
+
+func parseRestoreTestSize(s string) (int64, error) {
+	units := map[string]int64{"": 1, "K": 1 << 10, "M": 1 << 20, "G": 1 << 30, "T": 1 << 40}
+	m := regexp.MustCompile(`^(\d+)([KMGT]?)$`).FindStringSubmatch(strings.ToUpper(s))
+	if m == nil {
+		return 0, fmt.Errorf("Invalid size %q (examples: 500M, 2G)", s)
+	}
+	n, _ := strconv.ParseInt(m[1], 10, 64)
+	return n * units[m[2]], nil
+}
+
 // rewriteSnapshots drops paths from existing revisions (fork addition, see FORK.md).
 func rewriteSnapshots(context *cli.Context) {
 	setGlobalOptions(context)
@@ -1929,6 +2097,94 @@ func main() {
 			Usage:     "List snapshots",
 			ArgsUsage: " ",
 			Action:    listSnapshots,
+		},
+		{
+			Name: "restore-test",
+			Flags: []cli.Flag{
+				cli.StringSliceFlag{
+					Name:     "id",
+					Usage:    "test the specified snapshot id (repeatable; default: the repository's id)",
+					Argument: "<snapshot id>",
+				},
+				cli.BoolFlag{
+					Name:  "all, a",
+					Usage: "test every snapshot id in the storage",
+				},
+				cli.StringSliceFlag{
+					Name:     "r",
+					Usage:    "test these revisions instead of picking (single id only)",
+					Argument: "<revision>",
+				},
+				cli.IntFlag{
+					Name:     "revisions",
+					Value:    3,
+					Usage:    "revisions to test per id: the latest plus random others",
+					Argument: "<n>",
+				},
+				cli.IntFlag{
+					Name:     "count",
+					Value:    20,
+					Usage:    "files to restore per revision, picked at random",
+					Argument: "<n>",
+				},
+				cli.StringFlag{
+					Name:     "max-total",
+					Value:    "1G",
+					Usage:    "size cap of the files restored per revision",
+					Argument: "<size>",
+				},
+				cli.StringFlag{
+					Name:     "seed",
+					Usage:    "random seed, to repeat the same picks (default: random, printed)",
+					Argument: "<seed>",
+				},
+				cli.StringFlag{
+					Name:     "work",
+					Usage:    "where the restore folders go (default: the system temp folder)",
+					Argument: "<directory>",
+				},
+				cli.StringFlag{
+					Name:     "live",
+					Usage:    "compare with live files under this folder (default: the id's repository, if known)",
+					Argument: "<directory>",
+				},
+				cli.IntFlag{
+					Name:     "threads",
+					Value:    8,
+					Usage:    "number of downloading threads",
+					Argument: "<n>",
+				},
+				cli.BoolFlag{
+					Name:  "verbose",
+					Usage: "list every sampled file, not only failures",
+				},
+				cli.BoolFlag{
+					Name:  "keep",
+					Usage: "keep the restored files and the test's snapshot cache",
+				},
+				cli.BoolFlag{
+					Name:  "reset-passwords",
+					Usage: "take passwords from input rather than keychain/keyring",
+				},
+				cli.StringFlag{
+					Name:     "storage",
+					Usage:    "test the specified storage",
+					Argument: "<storage name>",
+				},
+				cli.StringFlag{
+					Name:     "key",
+					Usage:    "the RSA private key to decrypt file chunks",
+					Argument: "<private key>",
+				},
+				cli.StringFlag{
+					Name:     "key-passphrase",
+					Usage:    "the passphrase to decrypt the RSA private key",
+					Argument: "<private key passphrase>",
+				},
+			},
+			Usage:     "Restore random files from random revisions and check them (fork addition)",
+			ArgsUsage: " ",
+			Action:    restoreTest,
 		},
 		{
 			Name: "rewrite",

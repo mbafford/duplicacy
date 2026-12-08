@@ -134,6 +134,23 @@ originals from those runs are in `~/.duplicacy-util/` on marvin (`renamed-margin
 `renumbered-marvin-mbafford-originals/`, `merged-marvin-users-mbafford-originals/`). The standalone tool bypassed
 the snapshot cache, which is how the stale-cache problem above showed up.
 
+### `restore-test`: restore random files and check them
+
+    duplicacy restore-test [-storage NAME] [-all | -id ID ...] [-revisions 3] [-count 20] [-max-total 1G] \
+        [-seed S] [-work DIR] [-r REV ... -live DIR] [-verbose] [-keep]
+
+For each snapshot ID (`-all`: every ID in the storage; default: the repository's), picks `-revisions` revisions (the
+latest plus random others), and from each restores `-count` random non-empty files (within `-max-total`) into a
+fresh folder under `-work` (default: the system temp folder). Read-only for the storage.
+
+- Restore itself verifies every file against its hash in the snapshot. Then each file's size is checked, and where
+  the live file (the folder this machine backs the ID up from, from the preferences, or `-live`) still has the
+  snapshot's size and modification time, the two are compared byte for byte.
+- Uses its own, empty snapshot cache, so every metadata and file chunk really comes from the storage.
+- `-seed` repeats the same picks: the same revisions and files on any machine and with any version of this command.
+- The report goes to the screen and to `report.txt` in the run folder; restored files and the test's cache are
+  deleted afterwards unless `-keep`. Exits non-zero if any file failed.
+
 ## Contributing to the fork
 
 Branch from `v3`, one commit per command, add a section above, and open a PR against `v3` on the fork.
