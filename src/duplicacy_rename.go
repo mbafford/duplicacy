@@ -167,7 +167,7 @@ func (manager *BackupManager) renameOne(oldID string, newID string, move renameM
 		return false
 	}
 	raw := append([]byte(nil), chunk.GetBytes()...)
-	if err := chunk.Decrypt(config.FileKey, renameDerivationKey(oldPath)); err != nil {
+	if err, _ := chunk.Decrypt(config.FileKey, renameDerivationKey(oldPath)); err != nil {
 		LOG_ERROR("RENAME_DECRYPT", "%s: failed to decrypt: %v", oldPath, err)
 		return false
 	}
@@ -244,7 +244,7 @@ func (manager *BackupManager) renameOne(oldID string, newID string, move renameM
 		LOG_ERROR("RENAME_VERIFY", "%s: failed to download: %v", newPath, err)
 		return false
 	}
-	if err := fresh.Decrypt(config.FileKey, renameDerivationKey(newPath)); err != nil {
+	if err, _ := fresh.Decrypt(config.FileKey, renameDerivationKey(newPath)); err != nil {
 		LOG_ERROR("RENAME_VERIFY", "%s: failed to decrypt: %v", newPath, err)
 		return false
 	}
@@ -267,7 +267,7 @@ func (manager *BackupManager) renameOne(oldID string, newID string, move renameM
 	for _, sequence := range [][]string{renamed.FileSequence, renamed.ChunkSequence, renamed.LengthSequence} {
 		for _, hash := range sequence {
 			chunkID := config.GetChunkIDFromHash(hash)
-			if _, exist, _, err := storage.FindChunk(0, chunkID, false); err != nil || !exist {
+			if _, exist, _, err := storage.FindChunk(0, chunkID, false, true); err != nil || !exist { // metadata chunk
 				LOG_ERROR("RENAME_VERIFY", "%s: metadata chunk %s is missing (%v)", newPath, chunkID, err)
 				return false
 			}
