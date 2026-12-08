@@ -1471,6 +1471,70 @@ func rewriteSnapshots(context *cli.Context) {
 	}
 }
 
+// renameSnapshots renames a snapshot ID or renumbers its revisions (fork addition, see FORK.md).
+func renameSnapshots(context *cli.Context) {
+	setGlobalOptions(context)
+	defer duplicacy.CatchLogException()
+
+	if len(context.Args()) != 0 {
+		fmt.Fprintf(context.App.Writer, "The %s command requires no arguments.\n\n", context.Command.Name)
+		cli.ShowCommandHelp(context, context.Command.Name)
+		os.Exit(ArgumentExitCode)
+	}
+
+	newID := context.String("to")
+	offset := context.Int("offset")
+	revisions := getRevisions(context)
+	apply := context.Bool("apply")
+	backupDir := context.String("backup-dir")
+	if (newID == "" && offset == 0) || (apply && backupDir == "") {
+		fmt.Fprintf(context.App.Writer, "The %s command requires -to or -offset, and -backup-dir with -apply.\n\n",
+			context.Command.Name)
+		cli.ShowCommandHelp(context, context.Command.Name)
+		os.Exit(ArgumentExitCode)
+	}
+
+	repository, preference := getRepositoryPreference(context, "")
+	duplicacy.LOG_INFO("STORAGE_SET", "Storage set to %s", preference.StorageURL)
+
+	oldID := preference.SnapshotID
+	if context.String("id") != "" {
+		oldID = context.String("id")
+	}
+	if newID == "" {
+		newID = oldID
+	}
+	snapshotIDRegex := regexp.MustCompile(`^[A-Za-z0-9_\-]+$`)
+	if snapshotIDRegex.FindStringSubmatch(newID) == nil {
+		duplicacy.LOG_ERROR("RENAME_ID", "'%s' is an invalid snapshot id", newID)
+		return
+	}
+
+	resetPassword := context.Bool("reset-passwords")
+	storage := duplicacy.CreateStorage(*preference, resetPassword, 1)
+	if storage == nil {
+		return
+	}
+
+	password := ""
+	if preference.Encrypted {
+		password = duplicacy.GetPassword(*preference, "password", "Enter storage password:", false, resetPassword)
+	}
+
+	backupManager := duplicacy.CreateBackupManager(preference.SnapshotID, storage, repository, password, "", "", preference.ExcludeByAttribute)
+	duplicacy.SavePassword(*preference, "password", password)
+
+	backupManager.SetupSnapshotCache(preference.Name)
+	if !backupManager.RenameSnapshots(oldID, newID, revisions, offset, backupDir, apply) {
+		return
+	}
+	if apply {
+		duplicacy.LOG_INFO("RENAME_NEXT", "Done. A repository that backs up as %s should have its id in "+
+			".duplicacy/preferences changed to %s. Other clients should delete their cached snapshot files for %s "+
+			"and %s.", oldID, newID, oldID, newID)
+	}
+}
+
 func infoStorage(context *cli.Context) {
 	setGlobalOptions(context)
 	defer duplicacy.CatchLogException()
@@ -1912,6 +1976,52 @@ func main() {
 			Usage:     "Rewrite existing revisions without the given paths (fork addition)",
 			ArgsUsage: " ",
 			Action:    rewriteSnapshots,
+		},
+		{
+			Name: "rename",
+			Flags: []cli.Flag{
+				cli.StringFlag{
+					Name:     "id",
+					Usage:    "rename snapshots with the specified id rather than the default one",
+					Argument: "<snapshot id>",
+				},
+				cli.StringFlag{
+					Name:     "to",
+					Usage:    "the new snapshot id (default: the same id, to renumber with -offset)",
+					Argument: "<snapshot id>",
+				},
+				cli.StringSliceFlag{
+					Name:     "r",
+					Usage:    "the revision(s) to rename (a number or a range like 1-100; repeatable; default: all)",
+					Argument: "<revision>",
+				},
+				cli.IntFlag{
+					Name:     "offset",
+					Usage:    "add this to every revision number",
+					Argument: "<n>",
+				},
+				cli.StringFlag{
+					Name:     "backup-dir",
+					Usage:    "save each original encrypted snapshot file here first (required with -apply)",
+					Argument: "<directory>",
+				},
+				cli.BoolFlag{
+					Name:  "apply",
+					Usage: "rename the revisions (default: dry run)",
+				},
+				cli.BoolFlag{
+					Name:  "reset-passwords",
+					Usage: "take passwords from input rather than keychain/keyring",
+				},
+				cli.StringFlag{
+					Name:     "storage",
+					Usage:    "rename snapshots on the specified storage",
+					Argument: "<storage name>",
+				},
+			},
+			Usage:     "Rename a snapshot id or renumber its revisions (fork addition)",
+			ArgsUsage: " ",
+			Action:    renameSnapshots,
 		},
 		{
 			Name: "check",
