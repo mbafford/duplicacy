@@ -1,0 +1,80 @@
+# Builds the duplicacy CLI for Linux and macOS.
+#
+# - Push a tag like v2.7.2-fork.1: builds everything and publishes a GitHub release with the binaries and
+#   SHA256SUMS. fridgenas-nix downloads the Linux binary from there.
+# - Run manually (workflow_dispatch): builds only; the binaries are kept as workflow artifacts.
+#
+# Linux is cross-compiled without cgo (a static binary, like upstream's release). macOS is built on macOS with cgo,
+# because the Keychain support (gilbertchen/keyring) is cgo-only: without it, passwords can't be kept in the
+# Keychain. The macOS binaries are not signed or notarized; curl doesn't quarantine downloads, a browser does.
+name: release
+
+on:
+  push:
+    tags: ["v*-fork.*"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    strategy:
+      fail-fast: true
+      matrix:
+        include:
+          - { runner: ubuntu-latest, goos: linux, goarch: amd64, name: linux_x64, cgo: "0" }
+          - { runner: ubuntu-latest, goos: linux, goarch: arm64, name: linux_arm64, cgo: "0" }
+          - { runner: macos-latest, goos: darwin, goarch: amd64, name: osx_x64, cgo: "1" }
+          - { runner: macos-latest, goos: darwin, goarch: arm64, name: osx_arm64, cgo: "1" }
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: true
+      - name: Build
+        env:
+          GOOS: ${{ matrix.goos }}
+          GOARCH: ${{ matrix.goarch }}
+          CGO_ENABLED: ${{ matrix.cgo }}
+        run: |
+          version="${GITHUB_REF_NAME}"
+          [ "${GITHUB_REF_TYPE}" = tag ] || version="dev-${GITHUB_SHA::7}"
+          out="duplicacy_${{ matrix.name }}_${version}"
+          go build -trimpath -ldflags "-s -w -X main.GitCommit=${version}" -o "dist/${out}" ./duplicacy
+          echo "OUT=${out}" >> "$GITHUB_ENV"
+      - name: Check the binary
+        if: matrix.goarch == 'amd64' && matrix.goos == 'linux' || matrix.goarch == 'arm64' && matrix.goos == 'darwin'
+        run: |
+          "dist/${OUT}" -h | grep -A1 VERSION
+          "dist/${OUT}" help | grep -q rewrite
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ env.OUT }}
+          path: dist/${{ env.OUT }}
+          if-no-files-found: error
+
+  release:
+    if: github.ref_type == 'tag'
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+      - name: Publish the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cd dist
+          chmod +x duplicacy_*
+          sha256sum duplicacy_* > SHA256SUMS
+          cat SHA256SUMS
+          gh release create "${GITHUB_REF_NAME}" duplicacy_* SHA256SUMS --repo "${GITHUB_REPOSITORY}" \
+            --title "${GITHUB_REF_NAME}" \
+            --notes "Fork of duplicacy 2.7.2 with storage-maintenance commands; see README.md and FORK.md. Built by the release workflow from ${GITHUB_SHA}."

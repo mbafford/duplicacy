@@ -22,6 +22,18 @@ revision in 2.7.2's `Gopkg.lock`.
 
     nix shell nixpkgs#go -c env CGO_ENABLED=0 go build -o duplicacy-fork ./duplicacy
 
+## Releases
+
+Binaries for Linux (x64, arm64) and macOS (x64, arm64) are on the
+[releases page](https://github.com/mbafford/duplicacy/releases), built by `.github/workflows/release.yml`. To make
+a release, tag the commit and push the tag:
+
+    git tag v2.7.2-fork.N && git push origin v2.7.2-fork.N
+
+Linux binaries are static (no cgo). macOS binaries are built on macOS with cgo, which Keychain support needs. They
+aren't signed or notarized: download them with curl, or clear the quarantine flag
+(`xattr -d com.apple.quarantine <file>`) after a browser download.
+
 ## Added commands
 
 ### `reupload-snapshot-file`: restore snapshot files from the local cache
