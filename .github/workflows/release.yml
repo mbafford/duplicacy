@@ -20,13 +20,14 @@ permissions:
 jobs:
   build:
     # One job per OS, each building both architectures: macOS runners are scarce, and a job that waits too long for
-    # one is cancelled.
+    # one is cancelled. macOS builds on the Intel runner (it cross-builds arm64 too): on 2026-12-08 two runs were
+    # cancelled waiting for an arm64 (macos-latest) runner.
     strategy:
       fail-fast: true
       matrix:
         include:
           - { runner: ubuntu-latest, goos: linux, os: linux, cgo: "0", run: amd64 }
-          - { runner: macos-latest, goos: darwin, os: osx, cgo: "1", run: arm64 }
+          - { runner: macos-15-intel, goos: darwin, os: osx, cgo: "1", run: amd64 }
     runs-on: ${{ matrix.runner }}
     steps:
       - uses: actions/checkout@v4
