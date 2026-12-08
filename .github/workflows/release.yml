@@ -1,6 +1,6 @@
 # Builds the duplicacy CLI for Linux and macOS.
 #
-# - Push a tag like v2.7.2-fork.1: builds everything and publishes a GitHub release with the binaries and
+# - Push a tag like v3.3.1-fork.1: builds everything and publishes a GitHub release with the binaries and
 #   SHA256SUMS. fridgenas-nix downloads the Linux binary from there.
 # - Run manually (workflow_dispatch): builds only; the binaries are kept as workflow artifacts.
 #
@@ -81,4 +81,4 @@ jobs:
           cat SHA256SUMS
           gh release create "${GITHUB_REF_NAME}" duplicacy_* SHA256SUMS --repo "${GITHUB_REPOSITORY}" \
             --title "${GITHUB_REF_NAME}" \
-            --notes "Fork of duplicacy 2.7.2 with storage-maintenance commands; see README.md and FORK.md. Built by the release workflow from ${GITHUB_SHA}."
+            --notes "Fork of duplicacy ${GITHUB_REF_NAME%%-fork*} with storage-maintenance commands; see README.md and FORK.md. Built by the release workflow from ${GITHUB_SHA}."

@@ -1,26 +1,26 @@
 # This fork
 
 Personal fork of [gilbertchen/duplicacy](https://github.com/gilbertchen/duplicacy) with extra commands for managing
-an existing storage. The storage format is unchanged: anything written here is readable by stock duplicacy.
+an existing storage. The storage format is upstream's: anything written here is readable by stock duplicacy 3.x.
 
 ## Branches
 
-- `master`: the fork. Based on upstream's `v2.7.2` tag, the version fridgenas and marvin run. Each addition is its
-  own commit, so they can be rebased onto a newer upstream release later.
+- `v3`: the fork on upstream **v3.3.1**. Each addition is its own commit, so they can be rebased onto later
+  upstream releases. Released as `v3.3.1-fork.N`.
+- `master`: the same additions on upstream v2.7.2 (`v2.7.2-fork.N` releases), for as long as any client still runs
+  2.x.
 - `upstream` remote: gilbertchen/duplicacy, for pulling releases.
 
-**Why 2.7.2 and not 3.x:** duplicacy 3.x writes snapshots in a newer format (`version: 1`, msgpack file lists) that
-2.7.2 can't read. A 3.x build that writes to this storage (a backup, or `rewrite`) would make those revisions
-unreadable for every 2.7.2 client. 3.x reads the old format, so moving the fork to 3.x is a one-way upgrade:
-all clients first, then rebase onto 3.x. (Until 2026-12-08, `master` was based on 3.2.3, with
+**2.x and 3.x don't mix on one storage.** Duplicacy 3.x writes snapshots in a newer format (`version: 1`, msgpack
+file lists) that 2.7.2 can't read; 3.x reads both. Once a 3.x client writes to a storage (a backup, or `rewrite`),
+every client of that storage has to run 3.x. (Until 2026-12-08, `master` was based on 3.2.3, with
 `reupload-snapshot-file` only.)
 
 ## Building
 
-2.7.2 predates Go modules; `go.mod`/`go.sum` were added here, with `github.com/gilbertchen/cli` pinned to the
-revision in 2.7.2's `Gopkg.lock`.
-
     nix shell nixpkgs#go -c env CGO_ENABLED=0 go build -o duplicacy-fork ./duplicacy
+
+`go.mod` asks for a newer Go toolchain than nixpkgs may have; Go downloads it automatically (`GOTOOLCHAIN=auto`).
 
 ## Releases
 
@@ -28,7 +28,7 @@ Binaries for Linux (x64, arm64) and macOS (x64, arm64) are on the
 [releases page](https://github.com/mbafford/duplicacy/releases), built by `.github/workflows/release.yml`. To make
 a release, tag the commit and push the tag:
 
-    git tag v2.7.2-fork.N && git push origin v2.7.2-fork.N
+    git tag v3.3.1-fork.N && git push origin v3.3.1-fork.N
 
 Linux binaries are static (no cgo). macOS binaries are built on macOS with cgo, which Keychain support needs. They
 aren't signed or notarized: download them with curl, or clear the quarantine flag
@@ -68,6 +68,11 @@ used become unreferenced, and the next `prune -exhaustive` collects them.
   its metadata chunks must exist, and the reloaded snapshot must match entry for entry.
 - Stops at the first failing revision.
 - Run it while nothing else is pruning this storage.
+- The rewritten revision is written in the 3.x format (`version: 1`), whatever format it had: afterwards only 3.x
+  can read it. 3.x lists old-format files sorted by name and normalizes directory sizes (-1 to 0); the verification
+  accounts for both.
+- `-id` may name any ID, not only the repository's own (before 2026-12-08 the result was written under the
+  repository's ID; fixed in v2.7.2-fork.3 and here).
 - Needs a storage that overwrites on upload, like S3 (Wasabi). The sftp backend, and probably the local one, keeps
   an existing file and reports success; `rewrite` then stops with "the snapshot file in the storage is unchanged".
 
@@ -131,7 +136,7 @@ the snapshot cache, which is how the stale-cache problem above showed up.
 
 ## Contributing to the fork
 
-Branch from `master`, one commit per command, add a section above, and open a PR against `master` on the fork.
-The README commit is kept last on `master`: put new commits below it (`git rebase` so it ends up on top again).
+Branch from `v3`, one commit per command, add a section above, and open a PR against `v3` on the fork.
+The README commit is kept last on the branch: put new commits below it (`git rebase` so it ends up on top again).
 Keep the storage format untouched, add a dry run for anything that writes, and save originals before changing
 anything in the storage.
