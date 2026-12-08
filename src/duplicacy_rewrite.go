@@ -77,6 +77,12 @@ func (manager *BackupManager) RewriteSnapshot(snapshotID string, revision int, p
 	path := fmt.Sprintf("snapshots/%s/%d", snapshotID, revision)
 	config, storage, snapshotManager := manager.config, manager.storage, manager.SnapshotManager
 
+	// UploadSnapshot writes to snapshots/<manager.snapshotID>/<revision>, and the manager is created with the
+	// repository's own ID: point it at the ID being rewritten, or the result lands under the wrong ID.
+	savedID := manager.snapshotID
+	manager.snapshotID = snapshotID
+	defer func() { manager.snapshotID = savedID }()
+
 	// 1. Save the original encrypted snapshot file.
 	// Chunks from the pool still hold their previous contents, and DownloadFile appends: reset first.
 	raw := config.GetChunk()
