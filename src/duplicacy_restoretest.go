@@ -47,7 +47,7 @@ func RestoreTestRand(parts ...string) *rand.Rand {
 	return rand.New(rand.NewSource(int64(binary.BigEndian.Uint64(sum[:8]))))
 }
 
-// RestoreTestPickRevisions picks n revisions: the latest, plus random others.
+// RestoreTestPickRevisions picks n revisions: the latest, then the oldest, then random others in between.
 func RestoreTestPickRevisions(snapshotID string, revisions []int, n int, seed string) []int {
 	if len(revisions) == 0 || n <= 0 {
 		return nil
@@ -55,13 +55,18 @@ func RestoreTestPickRevisions(snapshotID string, revisions []int, n int, seed st
 	sorted := append([]int(nil), revisions...)
 	sort.Ints(sorted)
 	picked := []int{sorted[len(sorted)-1]}
-	others := sorted[:len(sorted)-1]
-	r := RestoreTestRand(snapshotID, seed)
-	for _, i := range r.Perm(len(others)) {
-		if len(picked) == n {
-			break
+	if n > 1 && len(sorted) > 1 {
+		picked = append(picked, sorted[0])
+	}
+	if len(sorted) > 2 {
+		middle := sorted[1 : len(sorted)-1]
+		r := RestoreTestRand(snapshotID, seed)
+		for _, i := range r.Perm(len(middle)) {
+			if len(picked) >= n {
+				break
+			}
+			picked = append(picked, middle[i])
 		}
-		picked = append(picked, others[i])
 	}
 	sort.Ints(picked)
 	return picked

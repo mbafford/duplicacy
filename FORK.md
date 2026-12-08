@@ -140,7 +140,7 @@ the snapshot cache, which is how the stale-cache problem above showed up.
         [-seed S] [-work DIR] [-r REV ... -live DIR] [-verbose] [-keep]
 
 For each snapshot ID (`-all`: every ID in the storage; default: the repository's), picks `-revisions` revisions (the
-latest plus random others), and from each restores `-count` random non-empty files (within `-max-total`) into a
+latest, the oldest, then random others), and from each restores `-count` random non-empty files (within `-max-total`) into a
 fresh folder under `-work` (default: the system temp folder). Read-only for the storage.
 
 - Restore itself verifies every file against its hash in the snapshot. Then each file's size is checked, and where

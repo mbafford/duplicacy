@@ -1515,7 +1515,7 @@ func restoreTest(context *cli.Context) {
 	}
 	perID := context.Int("revisions")
 	report("restore test: duplicacy %s, storage %s, seed %s", context.App.Version, preference.Name, seed)
-	report("%d ids, %d revisions each (latest + random), %d files per revision, restored under %s", len(ids), perID,
+	report("%d ids, %d revisions each (latest, oldest, random), %d files per revision, restored under %s", len(ids), perID,
 		options.Count, runDir)
 
 	var files, good, compared int
@@ -2118,7 +2118,7 @@ func main() {
 				cli.IntFlag{
 					Name:     "revisions",
 					Value:    3,
-					Usage:    "revisions to test per id: the latest plus random others",
+					Usage:    "revisions to test per id: the latest, the oldest, then random others",
 					Argument: "<n>",
 				},
 				cli.IntFlag{
