@@ -19,14 +19,14 @@ permissions:
 
 jobs:
   build:
+    # One job per OS, each building both architectures: macOS runners are scarce, and a job that waits too long for
+    # one is cancelled.
     strategy:
       fail-fast: true
       matrix:
         include:
-          - { runner: ubuntu-latest, goos: linux, goarch: amd64, name: linux_x64, cgo: "0" }
-          - { runner: ubuntu-latest, goos: linux, goarch: arm64, name: linux_arm64, cgo: "0" }
-          - { runner: macos-latest, goos: darwin, goarch: amd64, name: osx_x64, cgo: "1" }
-          - { runner: macos-latest, goos: darwin, goarch: arm64, name: osx_arm64, cgo: "1" }
+          - { runner: ubuntu-latest, goos: linux, os: linux, cgo: "0", run: amd64 }
+          - { runner: macos-latest, goos: darwin, os: osx, cgo: "1", run: arm64 }
     runs-on: ${{ matrix.runner }}
     steps:
       - uses: actions/checkout@v4
@@ -37,23 +37,21 @@ jobs:
       - name: Build
         env:
           GOOS: ${{ matrix.goos }}
-          GOARCH: ${{ matrix.goarch }}
           CGO_ENABLED: ${{ matrix.cgo }}
         run: |
           version="${GITHUB_REF_NAME}"
           [ "${GITHUB_REF_TYPE}" = tag ] || version="dev-${GITHUB_SHA::7}"
-          out="duplicacy_${{ matrix.name }}_${version}"
-          go build -trimpath -ldflags "-s -w -X main.GitCommit=${version}" -o "dist/${out}" ./duplicacy
-          echo "OUT=${out}" >> "$GITHUB_ENV"
-      - name: Check the binary
-        if: matrix.goarch == 'amd64' && matrix.goos == 'linux' || matrix.goarch == 'arm64' && matrix.goos == 'darwin'
-        run: |
-          "dist/${OUT}" -h | grep -A1 VERSION
-          "dist/${OUT}" help | grep -q rewrite
+          for arch in amd64 arm64; do
+            name=$arch; [ "$arch" = amd64 ] && name=x64
+            out="dist/duplicacy_${{ matrix.os }}_${name}_${version}"
+            GOARCH=$arch go build -trimpath -ldflags "-s -w -X main.GitCommit=${version}" -o "$out" ./duplicacy
+            [ "$arch" = "${{ matrix.run }}" ] && "$out" -h | grep -A1 VERSION && "$out" help | grep -q rewrite
+          done
+          ls -l dist
       - uses: actions/upload-artifact@v4
         with:
-          name: ${{ env.OUT }}
-          path: dist/${{ env.OUT }}
+          name: binaries-${{ matrix.os }}
+          path: dist/
           if-no-files-found: error
 
   release:
