@@ -151,6 +151,24 @@ fresh folder under `-work` (default: the system temp folder). Read-only for the 
 - The report goes to the screen and to `report.txt` in the run folder; restored files and the test's cache are
   deleted afterwards unless `-keep`. Exits non-zero if any file failed.
 
+## Changed behaviour
+
+### `restore -to DIR`: restore somewhere other than the repository
+
+    duplicacy restore -r REV -to /files2/archive/rescue [-storage NAME] [-- PATTERN ...]
+
+Upstream `restore` always writes into the repository it runs in, at the snapshot's paths. `-to` writes into another
+directory instead, at the same relative paths (`~/.claude/x` comes back as `<dir>/.claude/x`); the directory and
+its parents are created if missing, and a relative path is taken from the current directory. Run it from the
+repository as usual: no scratch repository or copied preferences needed. Patterns, `-overwrite`, `-delete` and the
+rest apply to the destination. Restore leaves an empty `.duplicacy` folder in the destination.
+
+### `restore` refuses to write into your home directory
+
+When the destination (the repository, or `-to`), with symlinks resolved, is `$HOME`, `restore` stops with
+`RESTORE_HOME`: in a whole-home repository such as fridgenas-home it would write old files over your live ones,
+and with `-overwrite` replace newer versions. Use `-to`, or pass `-allow-home` to restore in place anyway.
+
 ## Contributing to the fork
 
 Branch from `v3`, one commit per command, add a section above, and open a PR against `v3` on the fork.
