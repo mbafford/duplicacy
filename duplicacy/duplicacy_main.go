@@ -817,24 +817,6 @@ func backupRepository(context *cli.Context) {
 	runScript(context, preference.Name, "post")
 }
 
-// isHomeDirectory reports whether dir is the current user's home directory (after resolving symlinks).
-func isHomeDirectory(dir string) bool {
-	home, err := os.UserHomeDir()
-	if err != nil || home == "" {
-		return false
-	}
-	resolve := func(p string) string {
-		if abs, err := filepath.Abs(p); err == nil {
-			p = abs
-		}
-		if real, err := filepath.EvalSymlinks(p); err == nil {
-			p = real
-		}
-		return filepath.Clean(p)
-	}
-	return resolve(dir) == resolve(home)
-}
-
 func restoreRepository(context *cli.Context) {
 	setGlobalOptions(context)
 	defer duplicacy.CatchLogException()
@@ -848,27 +830,20 @@ func restoreRepository(context *cli.Context) {
 
 	repository, preference := getRepositoryPreference(context, "")
 
-	// Where the files go: the repository itself unless -to names another directory.
-	destination := repository
-	if to := context.String("to"); to != "" {
-		abs, err := filepath.Abs(to)
-		if err != nil {
-			duplicacy.LOG_ERROR("RESTORE_TO", "Invalid -to directory %s: %v", to, err)
-			return
-		}
-		destination = abs
-		if !isHomeDirectory(destination) {
-			if err := os.MkdirAll(destination, 0755); err != nil {
-				duplicacy.LOG_ERROR("RESTORE_TO", "Can't create %s: %v", destination, err)
-				return
-			}
-		}
+	// Where the files go. Required, so a restore never writes into the live repository without naming it.
+	to := context.String("to")
+	if to == "" {
+		duplicacy.LOG_ERROR("RESTORE_NO_DESTINATION", "restore needs -to <dir>: where to put the files. Use "+
+			"-to <dir> for a separate copy, or -to %s to restore over the live files", repository)
+		return
 	}
-
-	if isHomeDirectory(destination) && !context.Bool("allow-home") {
-		duplicacy.LOG_ERROR("RESTORE_HOME", "%s is your home directory: restore would write the snapshot's files "+
-			"over your live ones. Use -to <dir> to restore somewhere else, or pass -allow-home if you really mean "+
-			"to restore in place", destination)
+	destination, err := filepath.Abs(to)
+	if err != nil {
+		duplicacy.LOG_ERROR("RESTORE_TO", "Invalid -to directory %s: %v", to, err)
+		return
+	}
+	if err := os.MkdirAll(destination, 0755); err != nil {
+		duplicacy.LOG_ERROR("RESTORE_TO", "Can't create %s: %v", destination, err)
 		return
 	}
 
@@ -2068,12 +2043,8 @@ func main() {
         },
 				cli.StringFlag{
 					Name:     "to",
-					Usage:    "restore into this directory instead of the repository (created if missing)",
+					Usage:    "where to restore the files (required; created if missing): a separate folder, or the repository path to restore over the live files",
 					Argument: "<dir>",
-				},
-				cli.BoolFlag{
-					Name:  "allow-home",
-					Usage: "allow restoring into your home directory (refused by default)",
 				},
 				cli.StringFlag{
 					Name:     "key-passphrase",

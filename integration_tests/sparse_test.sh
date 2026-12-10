@@ -20,8 +20,8 @@ ${DUPLICACY} check --files -stats
 
 rm file1 file3
 
-${DUPLICACY} restore -r 1
-${DUPLICACY} -v restore -r 1 -overwrite -stats -hash
+${DUPLICACY} restore -to . -r 1
+${DUPLICACY} -v restore -to . -r 1 -overwrite -stats -hash
 
 ls -lsh file3
 

@@ -110,7 +110,7 @@ function backup()
 function restore()
 {
   pushd ${TEST_REPO}
-  ${DUPLICACY} restore -r 2 -delete
+  ${DUPLICACY} restore -to . -r 2 -delete
   popd
 }
 

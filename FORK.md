@@ -153,21 +153,24 @@ fresh folder under `-work` (default: the system temp folder). Read-only for the 
 
 ## Changed behaviour
 
-### `restore -to DIR`: restore somewhere other than the repository
+### `restore` requires `-to DIR`
 
-    duplicacy restore -r REV -to /files2/archive/rescue [-storage NAME] [-- PATTERN ...]
+    duplicacy restore -r REV -to /files2/archive/rescue [-storage NAME] [-- PATTERN ...]   # a separate copy
+    duplicacy restore -r REV -to . [-overwrite] ...                                     # over the live files
 
-Upstream `restore` always writes into the repository it runs in, at the snapshot's paths. `-to` writes into another
-directory instead, at the same relative paths (`~/.claude/x` comes back as `<dir>/.claude/x`); the directory and
-its parents are created if missing, and a relative path is taken from the current directory. Run it from the
-repository as usual: no scratch repository or copied preferences needed. Patterns, `-overwrite`, `-delete` and the
-rest apply to the destination. Restore leaves an empty `.duplicacy` folder in the destination.
+Upstream `restore` always writes into the repository it runs in, at the snapshot's paths, so the only way to get a
+copy of old files was a scratch repository (with a copy of the preferences, and so the password), and running it
+from the wrong folder put old files back among the live ones: deleted files reappear, and with `-overwrite` newer
+versions are replaced. For fridgenas, where every repository's preferences live in `~/.duplicacy`, that folder is
+`~` for fridgenas-home and the live `/files2/*` folder for the others.
 
-### `restore` refuses to write into your home directory
+So `restore` here refuses to run (`RESTORE_NO_DESTINATION`, exit 100) unless `-to` says where the files go. Files
+land at their relative paths under it (`~/.claude/x` comes back as `<dir>/.claude/x`); the folder and its parents
+are created if missing, and a relative path is taken from the current directory. To restore over the live files,
+name the repository: `-to .` from inside it, or its path. Patterns, `-overwrite`, `-delete` and the rest apply to
+the destination, as upstream. A restore leaves an empty `.duplicacy` folder in the destination.
 
-When the destination (the repository, or `-to`), with symlinks resolved, is `$HOME`, `restore` stops with
-`RESTORE_HOME`: in a whole-home repository such as fridgenas-home it would write old files over your live ones,
-and with `-overwrite` replace newer versions. Use `-to`, or pass `-allow-home` to restore in place anyway.
+Upstream duplicacy has no `-to` and always restores into the current repository.
 
 ## Contributing to the fork
 
